@@ -1,4 +1,5 @@
 const hubGraphics = NarbeGraphics.openGame('dice');
+await hubGraphics.ready;
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 
@@ -31,24 +32,31 @@ window.inputState = inputState;
 
 // Game settings (persisted) - only for local settings, shared settings use managers
 const gameSettings = {
-    sound: true  // Only local setting - TTS/voice/scan use shared managers
+    sound:true, values:false, contrast:false,
+    reduced:matchMedia('(prefers-reduced-motion: reduce)').matches
 };
 
 // Load/save settings
 function loadGameSettings() {
     try {
         const saved = localStorage.getItem('bennysdice_settings');
-        if (saved) Object.assign(gameSettings, JSON.parse(saved));
+        const data = JSON.parse(saved);
+        for (const key of Object.keys(gameSettings)) {
+            if (typeof data?.[key] === 'boolean') gameSettings[key]=data[key];
+        }
     } catch(e) { console.warn('Failed to load settings', e); }
 }
 function saveSettings() {
-    localStorage.setItem('bennysdice_settings', JSON.stringify(gameSettings));
+    try { localStorage.setItem('bennysdice_settings', JSON.stringify(gameSettings)); } catch { /* session only */ }
 }
 function saveGameSettings() {
     saveSettings();
 }
 
 function updateSettingsDisplay() {
+    for(const key of ['values','reduced','contrast']){
+        document.getElementById(key).textContent = gameSettings[key]?'On':'Off';
+    }
     const graphicsItem = document.getElementById('graphics-quality');
     if (graphicsItem) graphicsItem.textContent = hubGraphics.label();
     // Update TTS display (from VoiceManager)
@@ -105,7 +113,7 @@ const SoundFX = {
 
     init() {
         if (this.initialized) return;
-        
+
         // Use SafeAudio if available (HTML5 Audio based - safe for Electron)
         if (window.SafeAudio) {
             // File-based sound
@@ -126,20 +134,20 @@ const SoundFX = {
         }
     },
 
-    // Volume per sound (SafeAudio plays anything not listed at 1).
+    // The web Hub takes per-sound volume directly. Its SafeAudio has no master volume getter.
     // Under the TTS voice (2026-12-08): all were 1.
-    level: { roll: 0.7, select: 0.61, score: 0.7, bust: 0.7, bank: 0.7, fahtzee: 0.41, win: 0.67, lose: 0.64 },
+    level: { hover: 0.7, select: 0.62, score: 0.46, bust: 0.7, bank: 0.56, fahtzee: 0.38, win: 0.38, lose: 0.36 },
 
     play(type) {
         // Check if sound is disabled in settings
         if (!gameSettings.sound) return;
-        
+
         // Use SafeAudio (auto-loads built-in sounds if not preloaded)
         if (window.SafeAudio) {
             window.SafeAudio.play(type, SoundFX.level[type]);
         }
     },
-    
+
     setEnabled(enabled) {
         if (window.SafeAudio) {
             window.SafeAudio.setEnabled(enabled);
@@ -280,12 +288,32 @@ const camera = new THREE.PerspectiveCamera(35, gameArea.clientWidth / gameArea.c
 camera.position.set(0, 45, 1);
 camera.lookAt(0, 0, 0);
 
-const renderer = new THREE.WebGLRenderer(hubGraphics.rendererOptions({ antialias: true }));
-renderer.setPixelRatio(hubGraphics.pixelRatio(1, gameArea.clientWidth, gameArea.clientHeight));
-renderer.setSize(gameArea.clientWidth, gameArea.clientHeight);
-renderer.shadowMap.enabled = !hubGraphics.isLightweight();
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-gameArea.appendChild(renderer.domElement);
+// Keep the accessible table available automatically when motion, contrast or
+// hardware prevent using the 3D table. Physics and scoring stay the same.
+let renderer = null, gpuUnavailable = false;
+function presentDice() {
+    const flat = gameSettings.reduced || gameSettings.contrast;
+    if (!flat && !renderer && !gpuUnavailable && appState.state==='GAME') {
+        try {
+            renderer = new THREE.WebGLRenderer(hubGraphics.rendererOptions({antialias:true}));
+            renderer.shadowMap.enabled = !hubGraphics.isLightweight();
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            renderer.domElement.addEventListener('webglcontextlost',()=>{
+                gpuUnavailable = true;
+                document.body.classList.add('flat');
+            });
+            gameArea.appendChild(renderer.domElement);
+            handleResize();
+        } catch {
+            gpuUnavailable = true;
+        }
+    }
+    document.body.classList.toggle('flat',flat || gpuUnavailable);
+    for(const [key,css] of [['reduced','still'],['contrast','contrast'],['values','values']])
+        document.body.classList.toggle(css,gameSettings[key]);
+    document.body.dataset.mode = appState.gameMode;
+}
+presentDice();
 
 
 // --- Lights ---
@@ -311,7 +339,7 @@ const world = new CANNON.World({
 world.defaultContactMaterial.contactEquationStiffness = 1e8; // Very stiff
 world.defaultContactMaterial.contactEquationRelaxation = 3;
 world.solver.iterations = 50; // High precision
-world.solver.tolerance = 0.0001; 
+world.solver.tolerance = 0.0001;
 world.solver.splitImpulse = true; // Prevents overlapping
 
 // Materials
@@ -338,7 +366,7 @@ function createTableTexture() {
     const ctx = canvas.getContext('2d');
 
     // Base background (Medium Gray for tinting)
-    ctx.fillStyle = '#808080'; 
+    ctx.fillStyle = '#808080';
     ctx.fillRect(0,0,512,512);
 
     // Add noise/texture
@@ -347,13 +375,13 @@ function createTableTexture() {
         ctx.beginPath();
         ctx.arc(Math.random() * 512, Math.random() * 512, Math.random() * 2, 0, Math.PI * 2);
         ctx.fill();
-        
+
         ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`;
         ctx.beginPath();
         ctx.arc(Math.random() * 512, Math.random() * 512, Math.random() * 2, 0, Math.PI * 2);
         ctx.fill();
     }
-    
+
     // Add subtle grain/scratches
     ctx.strokeStyle = `rgba(0,0,0,0.03)`;
     ctx.lineWidth = 1;
@@ -374,8 +402,8 @@ function createTableTexture() {
 }
 
 const floorGeo = new THREE.PlaneGeometry(100, 100);
-const floorMat = new THREE.MeshStandardMaterial({ 
-    color: 0x2b572b, // Base Green (Brightened)
+const floorMat = new THREE.MeshStandardMaterial({
+    color: 0x127d72, // Base Green (Brightened)
     map: createTableTexture(),
     roughness: 0.8,
     metalness: 0.1
@@ -400,7 +428,7 @@ world.addBody(floorBody);
 // The visible floor area depends on camera FOV and height
 // With camera at y=45 and FOV=35, the visible area is roughly:
 // - Left/Right: about ±12 units at z=0
-// - Back (negative Z): about -8 units  
+// - Back (negative Z): about -8 units
 // - Front (positive Z toward camera): about +4 units (closer to camera = control bar area)
 
 const wallDistX = 12;    // Left/right walls
@@ -419,13 +447,13 @@ function createWall(x, z, w, h, rotationY) {
 }
 
 // Back wall (far from camera, top of screen)
-createWall(0, -wallDistZBack, 30, 1, 0); 
+createWall(0, -wallDistZBack, 30, 1, 0);
 // Front wall (close to camera, bottom of screen - above control bar)
-createWall(0, wallDistZFront, 30, 1, 0); 
+createWall(0, wallDistZFront, 30, 1, 0);
 // Left wall
-createWall(-wallDistX, 0, 1, 20, 0); 
+createWall(-wallDistX, 0, 1, 20, 0);
 // Right wall
-createWall(wallDistX, 0, 1, 20, 0); 
+createWall(wallDistX, 0, 1, 20, 0);
 
 
 // --- Texture Generation ---
@@ -483,13 +511,13 @@ function createTexture(type, text, backgroundColor) {
 
         // Left Corner Number (Rotated to be legible when this corner is top)
         // 120 degrees = 2.094 rad
-        drawNum(text.left, 35, 95, 2.094); 
+        drawNum(text.left, 35, 95, 2.094);
 
         // Right Corner Number
         drawNum(text.right, 93, 95, -2.094);
 
     } else {
-        context.font = 'bold 36px Arial'; 
+        context.font = 'bold 36px Arial';
         let yPos = 80; // Default for triangular faces (D8, D10, D20)
 
         if (type === 'number_centered') {
@@ -511,9 +539,9 @@ function alignUVs(geometry) {
     const uv = geometry.attributes.uv;
     // Map triangle vertices to roughly the center triangle of the texture
     for (let i = 0; i < pos.count; i += 3) {
-         uv.setXY(i, 0.5, 0.9);   
-         uv.setXY(i+1, 0.1, 0.1); 
-         uv.setXY(i+2, 0.9, 0.1); 
+         uv.setXY(i, 0.5, 0.9);
+         uv.setXY(i+1, 0.1, 0.1);
+         uv.setXY(i+2, 0.9, 0.1);
     }
     geometry.attributes.uv.needsUpdate = true;
 }
@@ -606,7 +634,7 @@ function createDieMesh(type) {
     // Standard Dice Number Layouts (Approximate for standard manufacturing patterns)
     const valueMaps = {
         d8:  [1, 5, 2, 3, 4, 8, 6, 7],
-        d10: [0, 8, 6, 4, 2, 1, 3, 5, 7, 9], 
+        d10: [0, 8, 6, 4, 2, 1, 3, 5, 7, 9],
         d12: [12, 5, 9, 6, 2, 10, 11, 3, 4, 8, 1, 7],
         d20: [20, 8, 14, 2, 10, 12, 16, 4, 18, 6, 15, 13, 9, 5, 17, 19, 11, 3, 7, 1]
     };
@@ -616,7 +644,7 @@ function createDieMesh(type) {
         geometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
         shape = new CANNON.Box(new CANNON.Vec3(0.6, 0.6, 0.6));
         const order = [1, 6, 2, 5, 3, 4];
-        matArray = order.map(n => new THREE.MeshStandardMaterial({ 
+        matArray = order.map(n => new THREE.MeshStandardMaterial({
             map: createTexture('dot', n, color), roughness: 0.2
         }));
     }
@@ -631,7 +659,7 @@ function createDieMesh(type) {
         // Identify vertices to assign values 1, 2, 3, 4
         // A tetrahedron has 4 vertices. We map each spatial vertex to a number.
         const pos = geometry.attributes.position;
-        const vertexValues = {}; 
+        const vertexValues = {};
         const vertexIds = [];
         let nextVal = 1;
 
@@ -660,8 +688,8 @@ function createDieMesh(type) {
             const vLeft = vertexIds[i+1];
             const vRight = vertexIds[i+2];
 
-            matArray.push(new THREE.MeshStandardMaterial({ 
-                map: createTexture('d4_face', { top: vTop, left: vLeft, right: vRight }, color) 
+            matArray.push(new THREE.MeshStandardMaterial({
+                map: createTexture('d4_face', { top: vTop, left: vLeft, right: vRight }, color)
             }));
         }
     }
@@ -687,7 +715,7 @@ function createDieMesh(type) {
         const indices = [];
         for(let i=0; i<5; i++){
             const next = (i+1)%5;
-            indices.push(0, 2+i, 2+next); 
+            indices.push(0, 2+i, 2+next);
             indices.push(1, 2+next, 2+i);
         }
         const baseGeo = new THREE.PolyhedronGeometry(vertices, indices, 1, 0);
@@ -709,7 +737,7 @@ function createDieMesh(type) {
 
         // D12 has pentagonal faces. Three.js splits each into 3 triangles (9 vertices).
         // We use a planar projection to map the whole pentagon to the texture once.
-        alignFaceUVs(geometry, 9); 
+        alignFaceUVs(geometry, 9);
 
         for(let i=0; i<12; i++) {
              geometry.addGroup(i * 9, 9, i);
@@ -745,12 +773,12 @@ function createDieMesh(type) {
     mesh.add(line);
 
     const body = new CANNON.Body({
-        mass: 5, 
+        mass: 5,
         shape: shape,
         material: diceMaterial,
-        linearDamping: 0.5, 
+        linearDamping: 0.5,
         angularDamping: 0.5,
-        sleepSpeedLimit: 0.5, 
+        sleepSpeedLimit: 0.5,
         sleepTimeLimit: 0.5
     });
     // Ensure bounds are updated
@@ -770,6 +798,8 @@ appState.addDie = (type) => {
 
     // Immediately spawn the die if in Free Throw mode
     if (appState.gameMode === 'Free Throw') {
+        ++diceGeneration; // Adding a die invalidates any pending total.
+        document.getElementById('instructions').textContent = 'Throw to roll all the dice';
         spawnSingleDie(type);
         updateCameraPosition();
     }
@@ -787,7 +817,7 @@ function spawnSingleDie(type) {
     // Position it high up and random spread
     const spread = 2;
     obj.body.position.set(
-        (Math.random()-0.5)*spread, 
+        (Math.random()-0.5)*spread,
         15 + diceObjects.length * 2, // Drop from height based on count
         (Math.random()-0.5)*spread
     );
@@ -818,7 +848,8 @@ window.clearDice = () => {
      updateUI();
      clearSceneDice();
      SoundFX.play('select');
-     speak('Cleared all dice');
+     document.getElementById('instructions').textContent = 'Choose dice or throw a D6';
+    speak('Cleared all dice');
 };
 
 function updateUI() {
@@ -845,9 +876,48 @@ function updateUI() {
     if(playerCount) playerCount.textContent = appState.players;
 }
 
+// Roll results and CPU turns must wait through Pause and expire on Quit.
+const playTimers = new Set();
+function duringPlay(fn, delay) {
+    playTimers.add({fn,remaining:delay});
+}
+function advanceTimers(ms) {
+    for (const timer of [...playTimers]) {
+        if (appState.state!=='GAME' || !playTimers.has(timer)) return;
+        timer.remaining-=ms;
+        if (timer.remaining<=0) {playTimers.delete(timer);timer.fn();}
+    }
+}
+let diceGeneration=0;
+// Use the same resting poses for scoring, speech and both views. A rolling
+// die can still tip onto another face after the normal animation time.
+function afterRoll(fn, delay) {
+    const generation = diceGeneration;
+    let extra = 0;
+    function settle() {
+        if (generation !== diceGeneration) return;
+        const moving = diceObjects.some(({body}) =>
+            body.velocity.length() > .35 || body.angularVelocity.length() > .35);
+        if (moving && extra < 1800) {
+            extra += 100;
+            duringPlay(settle, 100);
+            return;
+        }
+        for (const {body} of diceObjects) body.sleep();
+        fn();
+    }
+    duringPlay(settle, delay);
+}
 function clearSceneDice() {
+    ++diceGeneration;
+    document.getElementById('dice-overlays').replaceChildren();
     diceObjects.forEach(obj => {
         scene.remove(obj.mesh);
+        obj.mesh.geometry.dispose();
+        for (const mat of new Set([].concat(obj.mesh.material))) {
+            mat.map?.dispose();
+            mat.dispose();
+        }
         world.removeBody(obj.body);
     });
     diceObjects.length = 0;
@@ -883,7 +953,7 @@ function throwDice() {
         diceObjects.push(obj);
 
         // Constrain spawn to visible area (walls at x=±12, z=-8 to +3)
-        const spreadX = 6; 
+        const spreadX = 6;
         const spreadZ = 4;
         const xPos = (Math.random()-0.5) * spreadX;
         const zPos = (Math.random()-0.5) * spreadZ - 1; // Bias toward center
@@ -901,11 +971,12 @@ function throwDice() {
         obj.body.quaternion.setFromEuler(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
 
         // Play roll sound for each die (staggered slightly for realism)
-        setTimeout(() => SoundFX.play('roll'), index * 60 + Math.random() * 40);
+        duringPlay(() => SoundFX.play('roll'), index * 60 + Math.random() * 40);
     });
 
     // Announce result after dice settle
-    setTimeout(() => {
+    document.getElementById('instructions').textContent = 'Rolling…';
+    afterRoll(() => {
         if (appState.gameMode === 'Free Throw' && diceObjects.length > 0) {
             // Read and announce results
             let total = 0;
@@ -924,7 +995,7 @@ function throwDice() {
 
 const VALUE_MAPS = {
     d8:  [1, 5, 2, 3, 4, 8, 6, 7],
-    d10: [0, 8, 6, 4, 2, 1, 3, 5, 7, 9], 
+    d10: [0, 8, 6, 4, 2, 1, 3, 5, 7, 9],
     d12: [12, 5, 9, 6, 2, 10, 11, 3, 4, 8, 1, 7],
     d20: [20, 8, 14, 2, 10, 12, 16, 4, 18, 6, 15, 13, 9, 5, 17, 19, 11, 3, 7, 1]
 };
@@ -939,7 +1010,7 @@ function readDieValueGeneric(diceObj) {
 
     // D4: Highest vertex matches the upright number
     if (type === 'd4') {
-        const vertices = mesh.userData.simVertices; 
+        const vertices = mesh.userData.simVertices;
         if (!vertices) return 1;
 
         let maxY = -Infinity;
@@ -1077,8 +1148,8 @@ function throw3DDice(numDice, heldData = [], callback) {
         // Keep Z between -4 and +1 (middle of play area)
         const zPos = (Math.random() - 0.5) * 3 - 1;
         obj.body.position.set(
-            Math.max(-spreadX, Math.min(spreadX, xPos)), 
-            8 + Math.random() * 2, 
+            Math.max(-spreadX, Math.min(spreadX, xPos)),
+            8 + Math.random() * 2,
             zPos
         );
 
@@ -1094,11 +1165,11 @@ function throw3DDice(numDice, heldData = [], callback) {
         obj.body.quaternion.setFromEuler(Math.random()*Math.PI, Math.random()*Math.PI, Math.random()*Math.PI);
 
         // Play roll sound per die, slightly staggered
-        setTimeout(() => SoundFX.play('roll'), i * 60 + Math.random() * 40);
+        duringPlay(() => SoundFX.play('roll'), i * 60 + Math.random() * 40);
     }
 
     // Wait for dice to settle and read results
-    setTimeout(() => {
+    afterRoll(() => {
         const results = new Array(numDice).fill(0);
 
         // Sort objects by original index so array order matches logic order?
@@ -1113,7 +1184,7 @@ function throw3DDice(numDice, heldData = [], callback) {
         });
 
         if (callback) callback(results);
-    }, 2000); 
+    }, 2000);
 }
 
 // Read the top face value of a d6
@@ -1172,10 +1243,11 @@ function setAppState(newState) {
     // Store previous state before changing (for resume logic)
     appState.previousState = appState.state;
     appState.state = newState;
+    presentDice();
 
     // Clear instructions text (score display for Free Throw)
     const instructions = document.getElementById('instructions');
-    if (instructions) instructions.textContent = '';
+    if (instructions && newState==='MENU') instructions.textContent = '';
 
     // Hide everything first
     document.getElementById('menu-layer').classList.add('hidden');
@@ -1199,6 +1271,8 @@ function setAppState(newState) {
     if (newState !== 'GAME') startAutoScan();
 
     if (newState === 'MENU') {
+        playTimers.clear();
+        appState.isRolling = appState.initiativePhase = false;
         // STOP GAME AND RESET
         if (window.stopAllGameLogic) window.stopAllGameLogic();
 
@@ -1296,6 +1370,14 @@ function setAppState(newState) {
 function handleMenuAction(action) {
     SoundFX.play('select');
 
+    if (['reduced','contrast','values'].includes(action)) {
+        gameSettings[action]=!gameSettings[action];
+        presentDice();
+        saveSettings();
+        updateSettingsDisplay();
+        speak(document.getElementById(action).parentElement.innerText);
+        return;
+    }
     if (action === 'toggle-mode') {
         modeIndex = (modeIndex + 1) % MODES.length;
         appState.gameMode = MODES[modeIndex];
@@ -1423,10 +1505,10 @@ function getFocusables() {
          return Array.from(document.querySelectorAll(`#${rulesId} .start-btn`));
      }
      if (appState.state === 'GAME') {
-         // During initiative phase or rolling, no controls are scannable
-         if (appState.initiativePhase || appState.isRolling) {
-             return [];
-         }
+         // Keep Pause reachable throughout each throw and the computer's turn.
+         const pauseOnly = () => Array.from(document.querySelectorAll(
+             '#pauseBtn,#fahtzeePauseBtn,#yarklePauseBtn')).filter(el => el.getClientRects().length);
+         if (appState.initiativePhase || appState.isRolling) return pauseOnly();
 
          // In game, we cycle dice first (for Yarkle/Fahtzee), then action buttons
          let elements = [];
@@ -1443,10 +1525,7 @@ function getFocusables() {
              isPlayerTurn = window.fahtzeeState.isPlayerTurn;
          }
 
-         // If it is NOT the player's turn (i.e. CPU turn), disable scanning
-         if (!isPlayerTurn) {
-             return [];
-         }
+         if (!isPlayerTurn) return pauseOnly();
 
          // Only include dice overlays if it's player's turn AND they have rolled,
          // BUT EXCLUDE Yarkle since it uses auto-hold now.
@@ -1493,7 +1572,7 @@ function getFocusables() {
 }
 
 function resetTableColor() {
-    const defaultColor = 0x2b572b; // Green
+    const defaultColor = 0x127d72; // Green
     if (window.floorMat) window.floorMat.color.setHex(defaultColor);
     if (window.scene) window.scene.background = new THREE.Color(defaultColor);
 }
@@ -1519,27 +1598,28 @@ function refreshScanFocus(shouldSpeak = true) {
 
     const target = targets[appState.scanIndex];
     target.classList.add('focused');
+    if (!target.id.startsWith('die-overlay-') || document.body.classList.contains('flat')) target.scrollIntoView({block:'nearest'});
 
     // Dynamic background based on button function
     // Roll: Green, Bank/Score: Blue, Pause: Gray
     const rollIds = ['yarkleRollBtn', 'fahtzeeRollBtn'];
-    const bankIds = ['yarkleBankBtn', 'yarkleScoreBtn', 'fahtzeeScoreBtn']; 
+    const bankIds = ['yarkleBankBtn', 'yarkleScoreBtn', 'fahtzeeScoreBtn'];
     const pauseIds = ['yarklePauseBtn', 'fahtzeePauseBtn', 'pauseBtn'];
 
     // Using exact colors from buttons
-    let bgColor = 0x2b572b; // Restore to default floor color (Greenish) if none
-    
+    let bgColor = 0x127d72; // Restore to default floor color (Greenish) if none
+
     // Check for ID match first
     if (target.id) {
-        if (rollIds.includes(target.id)) bgColor = 0x2b572b; // Green
+        if (rollIds.includes(target.id)) bgColor = 0x127d72; // Green
         else if (bankIds.includes(target.id)) bgColor = 0x002e8a; // Blue
         else if (pauseIds.includes(target.id)) bgColor = 0x555555; // Gray (Lighter)
-        else if (target.id.startsWith('die-overlay-')) bgColor = 0x2b572b; // Scanning dice -> Green
-    } 
+        else if (target.id.startsWith('die-overlay-')) bgColor = 0x127d72; // Scanning dice -> Green
+    }
     // Fallback to text matching
     else if (target.textContent) {
         const text = target.textContent.toUpperCase();
-        if (text.includes('ROLL')) bgColor = 0x2b572b;
+        if (text.includes('ROLL')) bgColor = 0x127d72;
         else if (text.includes('TAKE') || text.includes('BANK')) bgColor = 0x002e8a;
         else if (text.includes('PAUSE')) bgColor = 0x555555;
     }
@@ -1794,7 +1874,7 @@ function runInitiativeRoll(callback) {
         speak("Rolling initiative for " + appState.players + " players.");
     }
 
-    diceObjects = []; // Reset global tracker
+    // clearSceneDice already reset the tracker.
 
     console.log('[INITIATIVE] Creating', diceData.length, 'dice');
 
@@ -1803,7 +1883,7 @@ function runInitiativeRoll(callback) {
         const geometry = new THREE.BoxGeometry(1.2, 1.2, 1.2);
         const shape = new CANNON.Box(new CANNON.Vec3(0.6, 0.6, 0.6));
         const order = [1, 6, 2, 5, 3, 4];
-        const matArray = order.map(n => new THREE.MeshStandardMaterial({ 
+        const matArray = order.map(n => new THREE.MeshStandardMaterial({
             map: createTexture('dot', n, d.color), roughness: 0.2
         }));
 
@@ -1825,11 +1905,11 @@ function runInitiativeRoll(callback) {
         world.addBody(body);
         diceObjects.push({ mesh, body }); // Use standard array so physics updates them
 
-        setTimeout(() => SoundFX.play('roll'), i * 300);
+        duringPlay(() => SoundFX.play('roll'), i * 300);
     });
 
     // Wait and read
-    setTimeout(() => {
+    afterRoll(() => {
         // Collect results
         let rollResults = [];
         try {
@@ -1847,7 +1927,7 @@ function runInitiativeRoll(callback) {
         } catch(e){}
 
         if(rollResults.length === 0) {
-            setTimeout(() => runInitiativeRoll(callback), 1000);
+            duringPlay(() => runInitiativeRoll(callback), 1000);
             return;
         }
 
@@ -1863,14 +1943,14 @@ function runInitiativeRoll(callback) {
 
         if (tie) {
             speak("It's a tie for first! Reroll.");
-            setTimeout(() => runInitiativeRoll(callback), 3000);
+            duringPlay(() => runInitiativeRoll(callback), 3000);
         } else {
             speak(`${winner.label} goes first!`);
             document.getElementById('instructions').textContent = `${winner.label} starts!`;
 
-            setTimeout(() => {
+            duringPlay(() => {
                 appState.initiativePhase = false;
-                document.getElementById('instructions').textContent = ''; 
+                document.getElementById('instructions').textContent = '';
 
                 if (isSinglePlayer) {
                      // Original Callback Signature: true/false for Player/CPU
@@ -2059,7 +2139,7 @@ function renderYarkleDice() {
     }
 
     // Update Overlays (since dice state changed)
-    updateDiceOverlays();
+
 }
 
 function toggleYarkleHold(index) {
@@ -2098,7 +2178,7 @@ function updateYarklePreview(shouldSpeak = true) {
     if (heldValues.length > 0) {
         msg.textContent = `Selected: ${result.score} (Total: ${totalPotential})`;
         if (shouldSpeak) {
-             speak(`${result.score} selected. Total: ${totalPotential}`, false); 
+             speak(`${result.score} selected. Total: ${totalPotential}`, false);
         }
     } else {
         msg.textContent = `Turn Score: ${yarkleState.turnScore}`;
@@ -2109,7 +2189,7 @@ function yarkleRoll() {
     // Prevent rolling during banking or when it's not player's turn
     if (yarkleState.isBanking) return;
     if (appState.players === 1 && !yarkleState.isPlayerTurn) return;
-    
+
     const msg = document.getElementById('yarkle-message');
 
     // Lock held dice and add their score
@@ -2204,16 +2284,16 @@ function yarkleRoll() {
             showPopupText('BUST!', 'bust');
             SoundFX.play('bust');
             yarkleState.turnScore = 0;
-            setTimeout(() => yarkleEndTurn(true), 5000);
+            duringPlay(() => yarkleEndTurn(true), 5000);
         } else {
             // Announce what they rolled
             const diceStr = unlockedValues.join(', ');
             msg.textContent = 'Select ROLL or BANK';
-            
+
             // Calculate POTENTIAL total if they take all available points
             // This is just for announcement context.
             // It adds the turn's points up so far.
-            
+
             const potentialTotal = yarkleState.turnScore + yarkleCheck.score;
             speak(`${yarkleCheck.score} points available. Potential Total: ${potentialTotal}.`);
 
@@ -2263,7 +2343,7 @@ function yarkleRoll() {
                      }
                      // 4. Single 1s and 5s
                      // Only add if not part of a bigger combo (already handled by counts[v] check above since we only looked for >=3)
-                     // Actually, if we had 4 ones, the loop above took all 4. 
+                     // Actually, if we had 4 ones, the loop above took all 4.
                      // If we had 1 or 2 ones, loop skipped. We take them now.
                      [1, 5].forEach(v => {
                          if (counts[v] < 3) {
@@ -2283,12 +2363,12 @@ function yarkleRoll() {
             });
 
             // Render updated dice state first (updates 3D models and DOM)
-            // Note: renderYarkleDice resets turn score display to base score, 
+            // Note: renderYarkleDice resets turn score display to base score,
             // so we must call updateYarklePreview AFTER it to show potential score.
             renderYarkleDice();
 
             // Force immediate UI update of Turn Score
-            updateYarklePreview(false); 
+            updateYarklePreview(false);
 
             // Highlight scoring dice (visual update)
             highlightScoringYarkleDice();
@@ -2308,10 +2388,10 @@ function yarkleBank() {
     if (!yarkleState.hasRolled) return;
     if (yarkleState.isBanking) return; // Already banking - prevent spam
     if (yarkleState.turnScore === 0 && yarkleState.dice.every(d => d === 0)) return; // No points to bank
-    
+
     // In single player mode, verify it's actually player's turn
     if (appState.players === 1 && !yarkleState.isPlayerTurn) return;
-    
+
     // Lock banking immediately to prevent double-banking
     yarkleState.isBanking = true;
     const bankingTurnId = yarkleState.turnId; // Capture current turn ID
@@ -2320,7 +2400,7 @@ function yarkleBank() {
     const heldValues = yarkleState.dice.filter((v, i) => yarkleState.held[i] && !yarkleState.locked[i]);
     const result = calculateYarkleScore(heldValues);
     yarkleState.turnScore += result.score;
-    
+
     // Double-check turn didn't change during calculation
     if (bankingTurnId !== yarkleState.turnId) {
         yarkleState.isBanking = false;
@@ -2352,11 +2432,11 @@ function yarkleBank() {
         showPopupText(winText.toUpperCase(), 'win');
         speak(`${winText}!`);
         msg.textContent = `${winText.toUpperCase()}! Final score: ${currentTotal}`;
-        setTimeout(() => {
+        duringPlay(() => {
             setAppState('MENU');
         }, 5000);
     } else {
-        setTimeout(() => yarkleEndTurn(false), 3500);
+        duringPlay(() => yarkleEndTurn(false), 3500);
     }
 }
 
@@ -2378,14 +2458,14 @@ function yarkleEndTurn(wasYarkle) {
             renderYarkleDice();
             document.getElementById('yarkle-message').textContent = "CPU is thinking...";
             speak(`CPU's turn. CPU has ${yarkleState.aiScore} points.`);
-            setTimeout(yarkleAITurn, 1000);
+            duringPlay(yarkleAITurn, 1000);
         } else {
             yarkleState.isPlayerTurn = true;
             appState.scanIndex = 0;
             renderYarkleDice();
             document.getElementById('yarkle-message').textContent = 'Your turn - click ROLL';
             speak(`Your turn! You have ${yarkleState.totalScore} points.`);
-            setTimeout(() => refreshScanFocus(false), 100);
+            duringPlay(() => refreshScanFocus(false), 100);
         }
     } else {
         // Multiplayer Turn Switch
@@ -2397,7 +2477,7 @@ function yarkleEndTurn(wasYarkle) {
         const pNum = yarkleState.currentPlayer + 1;
         document.getElementById('yarkle-message').textContent = `Player ${pNum}'s Turn`;
         speak(`Player ${pNum}'s turn! You have ${yarkleState.scores[yarkleState.currentPlayer]} points.`);
-        setTimeout(() => refreshScanFocus(false), 100);
+        duringPlay(() => refreshScanFocus(false), 100);
     }
 }
 
@@ -2436,7 +2516,7 @@ function yarkleAITurn() {
             showPopupText('BUST!', 'bust');
             SoundFX.play('bust');
             yarkleState.turnScore = 0;
-            setTimeout(() => yarkleEndTurn(true), 3000);
+            duringPlay(() => yarkleEndTurn(true), 3000);
             return;
         }
 
@@ -2472,7 +2552,7 @@ function yarkleAITurn() {
             yarkleState.locked = [false, false, false, false, false, false];
             yarkleState.held = [false, false, false, false, false, false];
             msg.textContent = 'CPU got HOT DICE! Rolling again...';
-            setTimeout(yarkleAITurn, 1500);
+            duringPlay(yarkleAITurn, 1500);
             return;
         }
 
@@ -2481,9 +2561,9 @@ function yarkleAITurn() {
         const shouldBank = yarkleState.turnScore >= 300 && (unlockedCount <= 2 || yarkleState.turnScore >= 500);
 
         if (shouldBank || yarkleState.aiScore + yarkleState.turnScore >= yarkleState.targetScore) {
-            setTimeout(() => {
+            duringPlay(() => {
                 yarkleState.aiScore += yarkleState.turnScore;
-                
+
                 // Set Bank Color (Blue)
                 if (window.floorMat) window.floorMat.color.setHex(0x002e8a);
                 if (window.scene) window.scene.background = new THREE.Color(0x002e8a);
@@ -2498,20 +2578,21 @@ function yarkleAITurn() {
                     speak('CPU wins!');
                     showPopupText('CPU WINS', 'win');
                     msg.textContent = `CPU WINS! Final score: You: ${yarkleState.totalScore} vs CPU: ${yarkleState.aiScore}`;
-                    setTimeout(() => {
+                    duringPlay(() => {
                         setAppState('MENU');
                     }, 5000);
                 } else {
-                    setTimeout(() => yarkleEndTurn(false), 4500);
+                    duringPlay(() => yarkleEndTurn(false), 4500);
                 }
             }, 1000);
         } else {
-            setTimeout(yarkleAITurn, 1500);
+            duringPlay(yarkleAITurn, 1500);
         }
     });
 }
 
 function initYarkle() {
+    yarkleState.isPlayerTurn=false; // No rolls until the starting player is seated.
     console.log('[YARKLE] initYarkle called, players:', appState.players);
     yarkleState.dice = [0, 0, 0, 0, 0, 0];
     yarkleState.held = [false, false, false, false, false, false];
@@ -2544,7 +2625,7 @@ function initYarkle() {
     }
 
     // Small delay for speech, then start
-    setTimeout(() => {
+    duringPlay(() => {
         console.log('[YARKLE] Starting game, startVal:', startVal);
         // Determine Starting Player
         if (appState.players === 1) {
@@ -2558,7 +2639,7 @@ function initYarkle() {
         clearSceneDice();
 
         // Initialize UI text
-        renderYarkleDice(); 
+        renderYarkleDice();
 
         if (appState.players === 1) {
              if (yarkleState.isPlayerTurn) {
@@ -2567,14 +2648,14 @@ function initYarkle() {
             } else {
                 document.getElementById('yarkle-message').textContent = "CPU's turn...";
                 speak("CPU's turn. CPU has 0 points.");
-                setTimeout(yarkleAITurn, 1000);
+                duringPlay(yarkleAITurn, 1000);
             }
         } else {
             // Multiplayer Start
             const pNum = yarkleState.currentPlayer + 1;
             document.getElementById('yarkle-message').textContent = `Player ${pNum}'s Turn`;
             speak(`Player ${pNum}'s turn! You have 0 points.`);
-            setTimeout(() => refreshScanFocus(false), 50);
+            duringPlay(() => refreshScanFocus(false), 50);
         }
     }, 1500);
 }
@@ -2585,7 +2666,7 @@ function initYarkle() {
 // document.getElementById('yarklePauseBtn').addEventListener('click', () => setAppState('PAUSE'));
 
 // ============================================
-// FAHTZEE GAME ENGINE  
+// FAHTZEE GAME ENGINE
 // ============================================
 const fahtzeeState = {
     dice: [0, 0, 0, 0, 0], // 5 dice
@@ -2751,9 +2832,9 @@ function fahtzeeRoll() {
     // Logic Reversion: User expects standard "Highlight/Select to HOLD/KEEP".
     const heldData = [];
     const heldCounts = [0, 0, 0, 0, 0, 0, 0];
-    
+
     // Check if this is the final roll to detect "bust" later
-    const isFinalGamble = (fahtzeeState.rollsLeft === 1); 
+    const isFinalGamble = (fahtzeeState.rollsLeft === 1);
 
     for (let i = 0; i < 5; i++) {
         if (fahtzeeState.held[i]) {
@@ -2761,7 +2842,7 @@ function fahtzeeRoll() {
             heldCounts[fahtzeeState.dice[i]]++;
         }
     }
-    
+
     // Helper to calculate longest straight for bust check
     const longestSequence = (d) => {
         const unique = [...new Set(d)].sort((a,b)=>a-b);
@@ -2798,12 +2879,12 @@ function fahtzeeRoll() {
         if (isFinalGamble) {
             // Ensure we only bust if they HELD something (attempting a strategy)
             const wasHolding = heldData.length > 0;
-            
+
             if (wasHolding) {
                 let busted = true;
                 const finalCounts = [0, 0, 0, 0, 0, 0, 0];
                 fahtzeeState.dice.forEach(v => finalCounts[v]++);
-                
+
                 // 1. Check Set Continuation (freq increased)
                 // If aiming for sets, the count of held numbers should go up
                 for (let v = 1; v <= 6; v++) {
@@ -2813,52 +2894,52 @@ function fahtzeeRoll() {
                         break;
                     }
                 }
-                
+
                 // 2. Check Straight Continuation
                 // If the straight sequence got longer
                 if (busted) {
                     const finalSeq = longestSequence(fahtzeeState.dice);
                     // Only counts if we were already holding meaningful straight pieces (>=2)
-                    // or if we just somehow got a straight 
+                    // or if we just somehow got a straight
                     if (finalSeq > heldSeq) {
                          busted = false;
                          console.log("Safe: Straight connection");
                     }
                 }
-                
+
                 // 3. Combo Rescue (Lucky roll into a high value hand)
                 if (busted) {
                     const maxC = Math.max(...finalCounts);
                     // Full House logic
                     const isFH = (finalCounts.includes(3) && finalCounts.includes(2));
                     const isSmall = longestSequence(fahtzeeState.dice) >= 4;
-                    
+
                     if (maxC >= 3 || isFH || isSmall) {
                          busted = false;
                          console.log("Safe: Combo Rescue");
                     }
                 }
-                
+
                 if (busted) {
                     SoundFX.play('lose');
                     speak('Busted! No improvement.');
-                    
+
                     document.getElementById('fahtzee-message').textContent = 'BUSTED! Turn Score: 0';
-                    setTimeout(() => {
+                    duringPlay(() => {
                         // Force end turn with 0
                         alert("BUSTED! You didn't improve your hand on the final roll. Turn scores 0.");
-                        
+
                         // Advance turn logic (Duplicated from selectFahtzeeCategory)
                         // In a cleaner refactor, advanceTurn would be a separate function.
                         if (appState.players > 1) {
                              fahtzeeState.playerScores[fahtzeeState.currentPlayer] = fahtzeeState.totalScore; // Unchanged
                              fahtzeeState.currentPlayer = (fahtzeeState.currentPlayer + 1) % appState.players;
-                             fahtzeeState.dice = [0,0,0,0,0]; 
+                             fahtzeeState.dice = [0,0,0,0,0];
                              fahtzeeState.held = [false,false,false,false,false];
                              fahtzeeState.rollsLeft = 3;
                              loadPlayerScorecard(fahtzeeState.currentPlayer); // Reload next player
                              fahtzeeState.totalScore = fahtzeeState.playerScores[fahtzeeState.currentPlayer];
-                             
+
                              renderFahtzeeDice();
                              const pNum = fahtzeeState.currentPlayer + 1;
                              document.getElementById('fahtzee-message').textContent = `Player ${pNum}'s Turn`;
@@ -2868,7 +2949,7 @@ function fahtzeeRoll() {
                              fahtzeeState.isPlayerTurn = false;
                              renderFahtzeeDice();
                              document.getElementById('fahtzee-message').textContent = "CPU's turn...";
-                             setTimeout(fahtzeeAITurn, 2000);
+                             duringPlay(fahtzeeAITurn, 2000);
                         }
                     }, 500);
                     return; // EXIT EARLY - Skip button re-enable
@@ -3090,10 +3171,10 @@ function selectFahtzeeCategory(key) {
     if (fahtzeeState.scorecard[key] !== null) return; // Already scored
     if (fahtzeeState.isScoring) return; // Already scoring - prevent spam
     if (!fahtzeeState.hasRolledThisTurn) return; // Must roll first
-    
+
     // In single player mode, verify it's actually player's turn
     if (appState.players === 1 && !fahtzeeState.isPlayerTurn) return;
-    
+
     // Lock scoring immediately to prevent double-scoring
     fahtzeeState.isScoring = true;
 
@@ -3161,7 +3242,7 @@ function selectFahtzeeCategory(key) {
         savePlayerScorecard(fahtzeeState.currentPlayer);
         fahtzeeState.playerScores[fahtzeeState.currentPlayer] = fahtzeeState.totalScore;
 
-        setTimeout(() => {
+        duringPlay(() => {
             // End Turn / Switch Player
              // Reset dice and round data for next player
             fahtzeeState.dice = [0, 0, 0, 0, 0];
@@ -3199,7 +3280,7 @@ function selectFahtzeeCategory(key) {
                 });
 
                 const winMsg = `Winner: Player ${winners.join(' & ')} with ${maxScore} points!`;
-                setTimeout(() => {
+                duringPlay(() => {
                     alert(winMsg);
                     setAppState('MENU');
                 }, 1000);
@@ -3212,13 +3293,13 @@ function selectFahtzeeCategory(key) {
             const pScore = fahtzeeState.playerScores[fahtzeeState.currentPlayer];
             document.getElementById('fahtzee-message').textContent = `Player ${pNum}'s Turn`;
             speak(`Player ${pNum}'s turn! You have ${pScore} points.`);
-            setTimeout(() => refreshScanFocus(false), 100);
+            duringPlay(() => refreshScanFocus(false), 100);
         }, 3000);
 
     } else {
         // Single Player Logic (Player -> CPU)
 
-        setTimeout(() => {
+        duringPlay(() => {
         // Check if game over (Player scorecard full)
         const gameOver = Object.values(fahtzeeState.scorecard).every(v => v !== null);
 
@@ -3232,7 +3313,7 @@ function selectFahtzeeCategory(key) {
             else if (fahtzeeState.aiScore > fahtzeeState.totalScore) msg = "CPU Wins!";
             else msg = "It's a tie!";
 
-            setTimeout(() => {
+            duringPlay(() => {
                 alert(`GAME OVER! ${msg} Final: You: ${fahtzeeState.totalScore} vs CPU: ${fahtzeeState.aiScore}`);
                 setAppState('MENU');
             }, 1000);
@@ -3247,7 +3328,7 @@ function selectFahtzeeCategory(key) {
         renderFahtzeeDice();
         document.getElementById('fahtzee-message').textContent = "CPU's turn...";
         speak(`CPU's turn. CPU has ${fahtzeeState.aiScore} points.`);
-            setTimeout(fahtzeeAITurn, 2000);
+            duringPlay(fahtzeeAITurn, 2000);
         }, 3000);
     }
 }
@@ -3312,7 +3393,7 @@ function fahtzeeAITurn() {
                     rollsLeft--;
                     renderFahtzeeDice();
 
-                    setTimeout(aiDecideAndRoll, 800);
+                    duringPlay(aiDecideAndRoll, 800);
                 });
             } else {
                 // Pick best category
@@ -3320,7 +3401,7 @@ function fahtzeeAITurn() {
             }
         }
 
-        setTimeout(aiDecideAndRoll, 800);
+        duringPlay(aiDecideAndRoll, 800);
     });
 }
 
@@ -3329,9 +3410,9 @@ function aiSelectCategory() {
 
     // Priority list for breaking ties (same as player auto-score)
     const priorityOrder = [
-        'fahtzee', 'fullHouse', 'largeStraight', 'smallStraight', 
-        'fourOfAKind', 'threeOfAKind', 
-        'sixes', 'fives', 'fours', 'threes', 'twos', 'ones', 
+        'fahtzee', 'fullHouse', 'largeStraight', 'smallStraight',
+        'fourOfAKind', 'threeOfAKind',
+        'sixes', 'fives', 'fours', 'threes', 'twos', 'ones',
         'chance'
     ];
 
@@ -3401,7 +3482,7 @@ function aiSelectCategory() {
         }
         total += fahtzeeState.aiFahtzeeBonus;
         fahtzeeState.aiScore = total;
-        
+
         msg.textContent = `CPU scored ${bestScore} in ${FAHTZEE_CATEGORIES[bestKey].name}`;
         speak(`CPU scored ${bestScore} in ${FAHTZEE_CATEGORIES[bestKey].name}.`);
     }
@@ -3413,8 +3494,8 @@ function aiSelectCategory() {
     const aiFilled = Object.values(fahtzeeState.aiScorecard).every(v => v !== null);
 
     if (playerFilled && aiFilled) {
-        setTimeout(() => {
-            const winner = fahtzeeState.totalScore > fahtzeeState.aiScore ? 'YOU WIN!' : 
+        duringPlay(() => {
+            const winner = fahtzeeState.totalScore > fahtzeeState.aiScore ? 'YOU WIN!' :
                            fahtzeeState.totalScore < fahtzeeState.aiScore ? 'CPU WINS!' : "IT'S A TIE!";
 
             if (fahtzeeState.totalScore > fahtzeeState.aiScore) {
@@ -3431,14 +3512,14 @@ function aiSelectCategory() {
             }
 
             msg.textContent = `GAME OVER! ${winner} You: ${fahtzeeState.totalScore} | CPU: ${fahtzeeState.aiScore}`;
-            setTimeout(() => {
+            duringPlay(() => {
                 setAppState('MENU');
             }, 6000);
         }, 1000);
     } else {
         // Next round - player's turn
         fahtzeeState.round++;
-        setTimeout(() => {
+        duringPlay(() => {
             fahtzeeState.dice = [0, 0, 0, 0, 0];
             fahtzeeState.held = [false, false, false, false, false];
             fahtzeeState.rollsLeft = 3;
@@ -3453,6 +3534,7 @@ function aiSelectCategory() {
 }
 
 function initFahtzee() {
+    fahtzeeState.isPlayerTurn=false;
     console.log('[FAHTZEE] initFahtzee called, players:', appState.players);
     fahtzeeState.dice = [0, 0, 0, 0, 0];
     fahtzeeState.held = [false, false, false, false, false];
@@ -3504,7 +3586,7 @@ function initFahtzee() {
     }
 
     // Small delay for speech, then start
-    setTimeout(() => {
+    duringPlay(() => {
         console.log('[FAHTZEE] Starting game, startVal:', startVal);
         // Determine Starting Player
         if (appState.players === 1) {
@@ -3525,13 +3607,13 @@ function initFahtzee() {
             } else {
                 document.getElementById('fahtzee-message').textContent = "CPU's turn...";
                 speak("CPU's turn. CPU has 0 points.");
-                setTimeout(fahtzeeAITurn, 1000);
+                duringPlay(fahtzeeAITurn, 1000);
             }
          } else {
              const pNum = fahtzeeState.currentPlayer + 1;
              document.getElementById('fahtzee-message').textContent = `Player ${pNum}'s Turn`;
             speak(`Player ${pNum}'s turn! You have 0 points.`);
-            setTimeout(() => refreshScanFocus(false), 50);
+            duringPlay(() => refreshScanFocus(false), 50);
          }
 
         // Load correct scorecard for first player
@@ -3545,7 +3627,7 @@ function loadPlayerScorecard(playerIdx) {
     if (appState.players === 1) {
         // We use fahtzeeState.scorecard for Player and .aiScorecard for CPU
         // Logic updates normally based on isPlayerTurn flag
-        return; 
+        return;
     }
 
     // Multiplayer Mode
@@ -3581,35 +3663,35 @@ function savePlayerScorecard(playerIdx) {
 // ============================================
 window.playerYarkleRoll = () => {
     if (typeof yarkleState === 'undefined') return;
-    if (!yarkleState.isPlayerTurn) return; // Not player's turn
+    if (appState.isRolling || !yarkleState.isPlayerTurn) return;
     if (yarkleState.isBanking) return; // Prevent roll during banking
     yarkleRoll();
 };
 window.playerYarkleBank = () => {
     if (typeof yarkleState === 'undefined') return;
-    if (!yarkleState.isPlayerTurn) return; // Not player's turn
+    if (appState.isRolling || !yarkleState.isPlayerTurn) return;
     if (yarkleState.isBanking) return; // Already banking - prevent spam
     if (!yarkleState.hasRolled) return; // Must roll first
     yarkleBank();
 };
 window.playerFahtzeeRoll = () => {
     if (typeof fahtzeeState === 'undefined') return;
-    if (!fahtzeeState.isPlayerTurn) return; // Not player's turn
+    if (appState.isRolling || !fahtzeeState.isPlayerTurn) return;
     if (fahtzeeState.isScoring) return; // Prevent roll during scoring
     fahtzeeRoll();
 };
 window.playerFahtzeeScore = () => {
      // AUTO-SCORE LOGIC REPLACEMENT
      if (typeof fahtzeeState === 'undefined') return;
-     if (!fahtzeeState.isPlayerTurn) return; // Not player's turn
+     if (appState.isRolling || !fahtzeeState.isPlayerTurn) return;
      if (fahtzeeState.isScoring) return; // Already scoring - prevent spam
      if (!fahtzeeState.hasRolledThisTurn) return; // Must roll first
 
      // Reuse AI Logic to find best score
      const priorityOrder = [
-        'fahtzee', 'fullHouse', 'largeStraight', 'smallStraight', 
-        'fourOfAKind', 'threeOfAKind', 
-        'sixes', 'fives', 'fours', 'threes', 'twos', 'ones', 
+        'fahtzee', 'fullHouse', 'largeStraight', 'smallStraight',
+        'fourOfAKind', 'threeOfAKind',
+        'sixes', 'fives', 'fours', 'threes', 'twos', 'ones',
         'chance'
      ];
 
@@ -3640,7 +3722,7 @@ window.playerFahtzeeScore = () => {
 
     // 2. If all remaining categories score 0, must sacrifice one
     if (bestKey === null || bestScore === 0) {
-         // Prioritize sacrificing lower section hard ones (Fahtzee, Large Straight) 
+         // Prioritize sacrificing lower section hard ones (Fahtzee, Large Straight)
          // over easy ones (Chance, Ones) if they are 0.
          // Simple logic: just pick the first available one for now as "best of bad options"
          for (const key in fahtzeeState.scorecard) {
@@ -3705,6 +3787,19 @@ let physicsAccumulator = 0;
 const TIME_STEP = 1 / 60;
 const GAME_SPEED = 1.6; // Speed up the physics by 60% relative to "Real Time" to counter floaty scale
 
+// Keep the back row of saved dice in view even on a narrow table.
+function frameTable() {
+    let depth=3.7, width=4.8;
+    for (const {body} of diceObjects) {
+        depth=Math.max(depth,Math.abs(body.position.z+1.8)+2.3);
+        width=Math.max(width,Math.abs(body.position.x)+1.9);
+    }
+    const height=Math.max(depth, width/camera.aspect)*3.55;
+    camera.position.set(0,height, height*.22-1.8);
+    camera.far=Math.max(height*2,100);
+    camera.lookAt(0,0,-1.8);
+    camera.updateProjectionMatrix();
+}
 function animate() {
     try {
     requestAnimationFrame(animate);
@@ -3713,12 +3808,11 @@ function animate() {
     // Multiply by GAME_SPEED so the accumulator fills up faster -> more world steps per real second
     const frameTime = Math.min(dt, 0.1) * GAME_SPEED;
 
-    // Update Dice Overlays
-    updateDiceOverlays();
+    // Keep game time tied to the active table.
 
     // Only update physics if in GAME mode (Pause freezes simulation)
     if (appState.state === 'GAME') {
-        
+
         physicsAccumulator += frameTime;
         while (physicsAccumulator >= TIME_STEP) {
             world.step(TIME_STEP);
@@ -3728,6 +3822,7 @@ function animate() {
         diceObjects.forEach(obj => {
             obj.mesh.position.copy(obj.body.position);
             obj.mesh.quaternion.copy(obj.body.quaternion);
+            obj.mesh.updateMatrixWorld();
 
             if(obj.body.position.y < -10) {
                 obj.body.position.set(0, 10, 0);
@@ -3736,8 +3831,16 @@ function animate() {
         });
     }
 
-    hubGraphics.frame(performance.now());
-    renderer.render(scene, camera);
+    if (appState.state==='GAME') {
+        advanceTimers(Math.min(100,dt*1000));
+        if (appState.state!=='GAME') return;
+        if (renderer && !document.body.classList.contains('flat')) {
+            frameTable();
+            hubGraphics.frame(performance.now());
+            renderer.render(scene,camera);
+        }
+        updateDiceOverlays();
+    }
     } catch(e) { console.error("Animate Error:", e); }
 }
 
@@ -3750,12 +3853,13 @@ function handleResize() {
 
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    if (!renderer) return;
     renderer.setPixelRatio(hubGraphics.pixelRatio(1, width, height));
     renderer.setSize(width, height);
 }
 
 window.addEventListener('resize', handleResize);
-hubGraphics.subscribe(() => { hubGraphics.shadows(renderer, scene, true); handleResize(); updateSettingsDisplay(); });
+hubGraphics.subscribe(() => { if (renderer) hubGraphics.shadows(renderer, scene, true); handleResize(); updateSettingsDisplay(); });
 
 // --- 3D Dice Highlight System ---
 // focusedDieIndex and originalDieColors are declared at top of script
@@ -3878,38 +3982,29 @@ function updateDiceOverlays() {
         diceObjects.forEach((obj, i) => {
             const div = document.createElement('div');
             div.style.position = 'absolute';
-            div.style.width = '100px'; 
+            div.style.width = '100px';
             div.style.height = '100px';
-            div.style.transform = 'translate(-50%, -50%)'; 
+            div.style.transform = 'translate(-50%, -50%)';
             div.style.borderRadius = '50%';
             div.style.cursor = 'pointer';
             div.style.zIndex = '50';
             div.style.pointerEvents = 'auto';
             // INVISIBLE - no border, no background
-            div.style.border = 'none'; 
+            div.style.border = 'none';
             div.style.backgroundColor = 'transparent';
             div.setAttribute('data-scan', 'true');
-            div.role = "button"; 
+            div.role = "button";
             div.tabIndex = 0;
-            div.setAttribute('aria-label', `Die ${i+1}`); 
+            div.setAttribute('aria-label', `Die ${i+1}`);
             div.id = `die-overlay-${i}`;
 
             // Click handler
-            div.onclick = (e) => { 
-                e.stopPropagation(); 
-                handleDieClick(i); 
+            div.onclick = (e) => {
+                e.stopPropagation();
+                handleDieClick(i);
             };
 
             // Keyboard handler for scan selection
-            div.onkeydown = (e) => { 
-                if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter') { 
-                   e.stopPropagation(); 
-                   e.preventDefault(); 
-                   handleDieClick(i); 
-                }
-            };
-
-            // Focus/blur to track which die is scanned
             div.onfocus = () => {
                 focusedDieIndex = i;
                 updateDiceGlows();
@@ -3955,7 +4050,7 @@ function updateDiceOverlays() {
         const y = (-pos.y * 0.5 + 0.5) * container.clientHeight;
 
         // Hide if behind camera
-        if (pos.z > 1) {
+        if (pos.z > 1 && !document.body.classList.contains('flat')) {
            div.style.display = 'none';
         } else {
            div.style.display = 'block';
@@ -3975,20 +4070,27 @@ function updateDiceOverlays() {
            } else if (appState.gameMode === 'Fahtzee' && typeof fahtzeeState !== 'undefined' && logicalIndex !== undefined) {
                if (fahtzeeState.held[logicalIndex]) isSelected = true;
                // In Fahtzee, disable clicks if not player turn
-               if (!fahtzeeState.isPlayerTurn) isLocked = true; 
+               if (!fahtzeeState.isPlayerTurn) isLocked = true;
            }
 
-           // Locked dice can't be clicked
-           div.style.pointerEvents = isLocked ? 'none' : 'auto';
-
-           // Dynamic label update
-           const val = readDieValueGeneric(obj);
-           // Logic Update: Selection now means Rolling in Fahtzee
-           const selectionLabel = (appState.gameMode === 'Fahtzee') ? "Rolling" : "Held";
-           const selSuffix = isSelected ? `, ${selectionLabel}` : "";
-
-           div.setAttribute('aria-label', `Die ${i+1}: Value ${val}${selSuffix}${isLocked ? ", Locked" : ""}`);
-           div.title = `Die ${i+1}: Value ${val} ${isSelected ? "("+selectionLabel.toUpperCase()+")" : (isLocked ? "(LOCKED)" : "")}`;
+           const flat = document.body.classList.contains('flat');
+           const canKeep = appState.gameMode==='Fahtzee' && logicalIndex!==undefined &&
+               !isLocked && fahtzeeState.rollsLeft<3 && !appState.isRolling;
+           const moving = appState.isRolling || (appState.gameMode==='Free Throw' &&
+               obj.body.sleepState!==CANNON.Body.SLEEPING && (obj.body.velocity.length()>1 || obj.body.angularVelocity.length()>1.5));
+           const value = moving ? '…' : String(readDieValueGeneric(obj));
+           const type = obj.mesh.userData.diceType.toUpperCase();
+           if (flat || !moving) div.dataset.value=value;
+           else delete div.dataset.value;
+           if (appState.gameMode==='Free Throw') div.dataset.kind=type;
+           div.dataset.held = String(isSelected);
+           div.tabIndex=-1; // The choice scanner owns Space and Enter.
+           div.style.pointerEvents = canKeep?'auto':'none';
+           div.setAttribute('role',canKeep?'button':'img');
+           div.setAttribute('aria-label',type+', die '+(i+1)+', '+(moving?'rolling':value)+(isSelected?', kept':''));
+           div.title=div.getAttribute('aria-label');
+           if (canKeep) div.setAttribute('aria-pressed',String(isSelected));
+           else div.removeAttribute('aria-pressed');
         }
     });
 
@@ -4002,11 +4104,11 @@ function handleDieClick(index) {
      const obj = diceObjects[index];
      if(!obj) return;
      const logicalIndex = obj.mesh.userData.originalIndex;
-     if (logicalIndex === undefined) return;
+     if (logicalIndex === undefined || appState.isRolling) return;
 
     if (appState.gameMode === 'Yarkle') {
         // Disabled manual hold in Yarkle - Auto score only
-        // toggleYarkleHold(logicalIndex); 
+        // toggleYarkleHold(logicalIndex);
     } else if (appState.gameMode === 'Fahtzee') {
         if (typeof fahtzeeState !== 'undefined' && fahtzeeState.isPlayerTurn) {
              toggleFahtzeeHold(logicalIndex);

@@ -9,7 +9,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/bennyshub/images/favicon-16.png">
     <!-- Shared Scripts -->
     <script src="/bennyshub/shared/safe-audio.js"></script>
-    <script src="/bennyshub/shared/platform.js"></script>
+<script src="/bennyshub/shared/platform.js"></script>
 <script src="/bennyshub/shared/graphics-quality.js"></script>
     <script src="/bennyshub/shared/scan-status-badge.js"></script>
     <script src="/bennyshub/shared/choice-scan.js"></script>
@@ -19,11 +19,10 @@
     <script src="/bennyshub/shared/voice-manager.js"></script>
 <script src="/bennyshub/shared/communication-channel.js"></script>
 <script src="/bennyshub/shared/communication-speech.js"></script>
-    <link rel="stylesheet" href="css/style.css?v=2026.12.19.1">
-    <link rel="stylesheet" href="css/animations.css?v=2026.12.19.1">
-    <!-- Keep the shim and both modules in the Hub offline manifest. CDN imports leave the menu unresponsive offline. -->
+    <link rel="stylesheet" href="css/style.css?v=2026.12.22.1">
+    <link rel="stylesheet" href="css/animations.css?v=2026.12.22.1">
+    <!-- Keep the shim and both modules local so the switch controls also work offline. -->
     <script async src="/bennyshub/shared/offline-vendor/es-module-shims-1.6.3.js"></script>
-    
     <script type="importmap">
         {
             "imports": {
@@ -34,116 +33,133 @@
     </script>
 </head>
 <body>
-    
+
     <!-- Game Canvas Area -->
     <div id="game-area">
         <!-- Overlay container for 3D dice interaction -->
         <div id="dice-overlays" style="position:absolute; top:0; left:0; width:100%; height:100%; pointer-events:none; z-index:50;"></div>
-        <div id="instructions"></div>
+        <div id="instructions" role="status"></div>
         <!-- Halo for keyboard scanning of 3D objects -->
         <div id="scan-halo" class="scanned-die-halo"></div>
     </div>
-    
+
     <!-- Menus Overlay -->
     <div id="menu-layer" class="overlay">
         <!-- Main Menu -->
         <div id="main-menu" class="menu-panel">
-           <h1 style="color:white; -webkit-text-stroke: 1px black; font-size: 3em; margin: 0 0 20px 0;">BENNY'S DICE</h1>
-           <div class="menu-item" data-action="toggle-mode">Mode: <span id="mode-display">Free Throw</span></div>
-           <div class="menu-item" data-action="play">Play</div>
-           <div class="menu-item" data-action="settings">Settings</div>
-           <div class="menu-item" data-action="exit">Exit</div>
+           <div class="logo">
+             <svg viewBox="0 0 468 246" aria-hidden="true">
+               <ellipse cx="225" cy="219" rx="191" ry="19" fill="#00201e" opacity=".52"/>
+               <!-- Orthographic projection of an icosahedron facing the viewer. -->
+               <g transform="translate(120 120) rotate(6)" stroke="#602433" stroke-width="3.2" stroke-linejoin="round">
+                 <polygon fill="#ffda96" points="0,-62 54,31 -54,31"/>
+                 <polygon fill="#fa8543" points="0,-62 54,31 87,-50"/>
+                 <polygon fill="#ffac58" points="0,-62 -54,31 -87,-50"/>
+                 <polygon fill="#ef633c" points="0,-62 0,-101 87,-50"/>
+                 <polygon fill="#ffce70" points="0,-62 0,-101 -87,-50"/>
+                 <polygon fill="#c83e31" points="54,31 -54,31 0,101"/>
+                 <polygon fill="#d34d2d" points="54,31 87,50 87,-50"/>
+                 <polygon fill="#9f3034" points="54,31 87,50 0,101"/>
+                 <polygon fill="#b6383d" points="-54,31 -87,50 0,101"/>
+                 <polygon fill="#ea6240" points="-54,31 -87,50 -87,-50"/>
+                 <g text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" stroke="none" fill="#5e222e">
+                   <text font-size="40" y="18">20</text>
+                   <text font-size="24" transform="translate(-51 -24) rotate(-60)" y="8">2</text>
+                   <text font-size="24" transform="translate(51 -24) rotate(60)" y="8">8</text>
+                   <text fill="#ffe4bb" font-size="26" transform="translate(0 56) rotate(180)" y="9">14</text>
+                 </g>
+               </g>
+               <g transform="translate(61 -3) rotate(12 267 120)" stroke="#092744" stroke-width="5" stroke-linejoin="round">
+                 <path fill="#a6ddda" d="m191 64 83-37q7-3 15 1l68 39q7 4 6 13l-5 97q0 9-9 13l-82 39q-7 4-15-1l-70-43q-7-4-6-14l5-94q1-9 10-13z"/>
+                 <path fill="#fffae9" d="m184 70 95-43q5-1 12 3l69 40-97 50z"/>
+                 <path fill="#dff2eb" d="m184 70 79 50-5 109-78-47z"/>
+                 <path fill="none" d="m184 70 79 50 97-50m-97 50-5 109"/>
+                 <g fill="#142e44" stroke="none">
+                  <ellipse cx="227" cy="70" rx="11" ry="7"/><ellipse cx="278" cy="48" rx="11" ry="7"/><ellipse cx="273" cy="72" rx="11" ry="7"/><ellipse cx="266" cy="94" rx="11" ry="7"/><ellipse cx="320" cy="72" rx="11" ry="7"/>
+                  <ellipse cx="204" cy="118" rx="9" ry="12"/><ellipse cx="221" cy="148" rx="9" ry="12"/><ellipse cx="237" cy="183" rx="9" ry="12"/><ellipse cx="285" cy="139" rx="9" ry="12"/><ellipse cx="333" cy="116" rx="9" ry="12"/><ellipse cx="284" cy="165" rx="9" ry="12"/><ellipse cx="332" cy="142" rx="9" ry="12"/><ellipse cx="283" cy="191" rx="9" ry="12"/><ellipse cx="330" cy="168" rx="9" ry="12"/>
+                 </g>
+               </g>
+               <path fill="#ffdc72" d="m227 2 6 18 19 6-19 6-6 19-6-19-19-6 19-6ZM26 20l5 14 14 5-14 4-5 15-4-15-15-4 15-5zm395-10 5 15 15 5-15 5-5 15-5-15-14-5 14-5Z"/>
+             </svg>
+             <h1>Benny’s <strong>Dice</strong></h1>
+           </div>
+           <div class="menu-options">
+             <button type="button" class="menu-item mode" data-action="toggle-mode"><small>Game mode</small><span id="mode-display">Free Throw</span></button>
+             <button type="button" class="menu-item primary" data-action="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5 2v20l16-10z"/></svg>Play</button>
+             <button type="button" class="menu-item" data-action="settings">Settings</button>
+             <button type="button" class="menu-item" data-action="exit">Exit Game</button>
+           </div>
         </div>
-    
+
         <!-- Setup Menu (Hidden by default) -->
         <div id="setup-panel" class="menu-panel hidden">
             <h2>Game Setup</h2>
-            <div class="menu-item" data-action="toggle-players">Players: <span id="player-count">1</span></div>
-            <div class="menu-item" data-action="start-game">Start Game</div>
-            <div class="menu-item" data-action="back-from-setup">Back</div>
+            <button type="button" class="menu-item" data-action="toggle-players">Players <span id="player-count">1</span></button>
+            <button type="button" class="menu-item" data-action="start-game">Start Game</button>
+            <button type="button" class="menu-item" data-action="back-from-setup">Back</button>
         </div>
 
         <!-- Pause Menu (Hidden by default) -->
         <div id="pause-menu" class="menu-panel hidden">
             <h2>Paused</h2>
-            <div class="menu-item" data-action="resume-game">Continue</div>
-            <div class="menu-item" data-action="settings">Settings</div>
-            <div class="menu-item" data-action="request-help">Help</div>
-            <div class="menu-item" data-action="confirm-quit">Main Menu</div>
+            <button type="button" class="menu-item" data-action="resume-game">Continue</button>
+            <button type="button" class="menu-item" data-action="settings">Settings</button>
+            <button type="button" class="menu-item" data-action="request-help">Help</button>
+            <button type="button" class="menu-item" data-action="confirm-quit">Main Menu</button>
         </div>
-        
+
         <!-- Settings Menu -->
         <div id="settings-menu" class="menu-panel hidden">
-            <h2>⚙️ Settings</h2>
-            <div class="menu-item" data-action="toggle-tts" aria-label="Text to speech">TTS: <span id="setting-tts-value">On</span></div>
-            <div class="menu-item" data-action="cycle-voice" aria-label="Voice selection">Voice: <span id="setting-voice-value">Default</span></div>
-            <div class="menu-item" data-action="toggle-autoscan" aria-label="Automatic scanning">Auto Scan: <span id="setting-autoscan-value">Off</span></div>
-            <div class="menu-item" data-action="cycle-speed" aria-label="Scan speed">Scan Speed: <span id="setting-speed-value">1s</span></div>
-            <div class="menu-item" data-action="toggle-sound" aria-label="Sound effects">Sound Effects: <span id="setting-sound-value">On</span></div>
-            <div class="menu-item" data-action="cycle-graphics" id="graphics-quality">Graphics quality: Use Hub setting</div>
-            <div class="menu-item" data-action="back-from-settings" aria-label="Go back">Back</div>
+            <h2>Settings</h2>
+            <button type="button" class="menu-item" data-action="reduced">Reduce motion <span id="reduced"></span></button>
+            <button type="button" class="menu-item" data-action="contrast">High contrast <span id="contrast"></span></button>
+            <button type="button" class="menu-item" data-action="values">Show values <span id="values"></span></button>
+            <button type="button" class="menu-item" data-action="toggle-tts">TTS <span id="setting-tts-value">On</span></button>
+            <button type="button" class="menu-item" data-action="cycle-voice">Voice <span id="setting-voice-value">Default</span></button>
+            <button type="button" class="menu-item" data-action="toggle-autoscan">Auto Scan <span id="setting-autoscan-value">Off</span></button>
+            <button type="button" class="menu-item" data-action="cycle-speed">Scan Speed <span id="setting-speed-value">1s</span></button>
+            <button type="button" class="menu-item" data-action="toggle-sound">Sound Effects <span id="setting-sound-value">On</span></button>
+            <button type="button" class="menu-item" data-action="cycle-graphics" id="graphics-quality">Graphics quality: Use Hub setting</button>
+            <button type="button" class="menu-item" data-action="back-from-settings">Back</button>
         </div>
-        
+
         <!-- Rules Panels -->
-        <div id="rules-freethrow" class="rules-panel hidden">
-            <h2>🎲 Free Throw Mode</h2>
-            <h3>How to Play:</h3>
-            <ul>
-                <li>Add any dice you want: D4, D6, D8, D10, D12, or D20</li>
-                <li>Click <strong>THROW</strong> to roll all your dice</li>
-                <li>Watch them tumble in 3D physics!</li>
-                <li>Add more dice anytime and throw again</li>
-            </ul>
-            <h3>Perfect For:</h3>
-            <p>Board games, tabletop RPGs, or just for fun!</p>
-            <button class="start-btn" data-action="start-after-rules">Let's Roll! 🎲</button>
-        </div>
-        
-        <div id="rules-yarkle" class="rules-panel hidden">
-            <h2>Yarkle Rules</h2>
-            <h3>Goal:</h3>
-            <p>First to reach <strong>10,000 points</strong> wins!</p>
-            <h3>Scoring:</h3>
-            <ul>
-                <li><strong>Single 1</strong> = 100 points</li>
-                <li><strong>Single 5</strong> = 50 points</li>
-                <li><strong>Three 1s</strong> = 1,000 points</li>
-                <li><strong>Three of a kind</strong> = Face × 100 (e.g., three 4s = 400)</li>
-                <li><strong>Four/Five/Six of a kind</strong> = Double previous!</li>
-                <li><strong>Straight (1-2-3-4-5-6)</strong> = 2,500 points</li>
-                <li><strong>Three Pairs</strong> = 1,500 points</li>
-            </ul>
-            <h3>Gameplay:</h3>
-            <ul>
-                <li>Roll all 6 dice</li>
-                <li>Set aside scoring dice (tap to select)</li>
-                <li><strong>ROLL</strong> remaining dice or <strong>BANK</strong> your points</li>
-                <li><strong>BUST!</strong> = No scoring dice = Lose turn points!</li>
-                <li><strong>HOT DICE!</strong> = All 6 score = Roll all again!</li>
-            </ul>
-            <button class="start-btn" data-action="start-after-rules">Start Game! 🎯</button>
-        </div>
-        
-        <div id="rules-fahtzee" class="rules-panel hidden">
-            <h2>Fahtzee Rules</h2>
-            <h3>The Goal:</h3>
-            <p>Score the most points over <strong>13 rounds</strong>!</p>
-            <h3>How to Play:</h3>
-            <ul>
-                <li><strong>Roll dice</strong> up to 3 times per turn.</li>
-                <li><strong>Hold</strong> dice you want to keep.</li>
-                <li><strong>Pick</strong> a scoring box to save your points!</li>
-            </ul>
-            <h3>Winning Hands to Aim For:</h3>
-            <ul>
-                <li><strong>5 of a Kind</strong> ("Fahtzee") = 50 pts!</li>
-                <li><strong>Straight</strong> (1-2-3-4-5 or 2-3-4-5-6) = 40 pts</li>
-                <li><strong>Full House</strong> (3 same + 2 same) = 25 pts</li>
-                <li><strong>4 of a Kind</strong> = Add up all dice</li>
-                <li><strong>3 of a Kind</strong> = Add up all dice</li>
-            </ul>
-            <button class="start-btn" data-action="start-after-rules">Start Game!</button>
-        </div>
+        <section id="rules-freethrow" class="rules-panel hidden">
+            <header><h2>Free Throw</h2><p>Roll any mix of dice. The table adds them up for you.</p></header>
+            <ol>
+                <li><h3>Choose dice</h3><p>Add as many as you like. Tap a die again to add another.</p></li>
+                <li><h3>Throw</h3><p>Roll all your dice together. With no dice selected, you get one D6.</p></li>
+                <li><h3>Clear All</h3><p>Start a new set whenever you like.</p></li>
+            </ol>
+            <div class="rule-actions">
+                <button class="start-btn" data-action="start-after-rules">Let’s roll</button>
+                <button class="start-btn" data-action="back-from-setup">Back</button>
+            </div>
+        </section>
+        <section id="rules-yarkle" class="rules-panel hidden">
+            <header><h2>Yarkle</h2><p>Be the first to bank 10,000 points.</p></header>
+            <ol>
+                <li><h3>Roll six dice</h3><p>Scoring dice are set aside for you. A 1 earns 100 and a 5 earns 50.</p></li>
+                <li><h3>Roll again or bank</h3><p>Bank saves your points. If your next roll scores nothing, you lose this turn’s points.</p></li>
+                <li><h3>Hot dice</h3><p>Score with all six to roll them all again. Three pairs earn 1,500 and a straight earns 2,500.</p></li>
+            </ol>
+            <div class="rule-actions">
+                <button class="start-btn" data-action="start-after-rules">Start Game</button>
+                <button class="start-btn" data-action="back-from-setup">Back</button>
+            </div>
+        </section>
+        <section id="rules-fahtzee" class="rules-panel hidden">
+            <header><h2>Fahtzee</h2><p>Get the most points in 13 rounds.</p></header>
+            <ol>
+                <li><h3>Roll five dice</h3><p>Roll up to three times per turn.</p></li>
+                <li><h3>Choose what to keep</h3><p>The game suggests dice to keep. Select a die to change it. Only the other dice roll again.</p></li>
+                <li><h3>Take Points</h3><p>Save your best available score. A full house earns 25, a large straight 40 and five alike 50.</p></li>
+            </ol>
+            <div class="rule-actions">
+                <button class="start-btn" data-action="start-after-rules">Start Game</button>
+                <button class="start-btn" data-action="back-from-setup">Back</button>
+            </div>
+        </section>
     </div>
 
     <!-- In-Game UI (Hidden by default) -->
@@ -164,7 +180,7 @@
                 <button id="pauseBtn" class="dice-btn" onclick="setAppState('PAUSE')" style="background:#444; min-width: 80px;" data-scan="true">Pause</button>
             </div>
         </div>
-        
+
         <!-- Placeholder Controls for other games -->
         <div id="controls-Yarkle" class="game-controls-set hidden">
             <div class="yarkle-info" style="display:flex; gap:20px; color:#d7ccc8; margin-bottom:8px; flex-wrap:wrap; justify-content:center; font-size:1.2em;">
@@ -182,7 +198,7 @@
             </div>
             <div id="yarkle-message" style="color:#ffeb3b; margin-top:15px; font-size:1.3em; text-align:center;"></div>
         </div>
-        
+
         <div id="controls-Fahtzee" class="game-controls-set hidden">
             <div class="fahtzee-info" style="display:flex; gap:15px; color:#d7ccc8; margin-bottom:8px; font-size:1.2em; flex-wrap:wrap; justify-content:center;">
                 <span id="fahtzee-score-p1" style="background:#2e7d32; padding:3px 10px; border-radius:5px;">YOU: <strong id="fahtzee-total-score">0</strong></span>
@@ -201,7 +217,7 @@
             <div id="fahtzee-message" style="color:#ffeb3b; font-size:1.3em; text-align:center; margin-top:15px;"></div>
         </div>
     </div>
-    
+
     <!-- Fahtzee Scorecard Overlay -->
     <div id="fahtzee-scorecard-overlay" class="overlay hidden" style="z-index:150;">
         <div class="menu-panel" style="width:350px; max-height:90vh; overflow-y:auto;">
@@ -212,7 +228,7 @@
             </div>
         </div>
     </div>
-    
-    <script type="module" src="js/game.js?v=2026.12.19.1"></script>
+
+    <script type="module" src="js/game.js?v=2026.12.22.1"></script>
 </body>
 </html>

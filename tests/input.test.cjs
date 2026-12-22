@@ -24,8 +24,21 @@ function harness() {
   let now = 0, nextTimer = 0;
   const timers = new Map(), handlers = { window: new Map(), document: new Map() };
   const spoken = [], navigation = [];
-  const makeElement = (text, action) => ({ textContent: text, dataset: { action }, classList: { add() {}, remove() {} } });
-  const menu = [makeElement('Mode', 'toggle-mode'), makeElement('Play', 'play'), makeElement('Settings', 'settings'), makeElement('Exit', 'exit')];
+  const scrolls = [];
+  const makeElement = (text, action) => {
+    const classes = new Set(['menu-item']);
+    return {
+      // Menu buttons have no id attribute. Their DOM id is still an empty string.
+      id: '', textContent: text, dataset: { action },
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        contains(name) { return classes.has(name); }
+      },
+      scrollIntoView({ block }) { scrolls.push({ action, block }); }
+    };
+  };
+  const menu = [makeElement('Game mode Free Throw', 'toggle-mode'), makeElement('Play', 'play'), makeElement('Settings', 'settings'), makeElement('Exit Game', 'exit')];
   const pause = [makeElement('Continue', 'resume-game'), makeElement('Settings', 'settings'), makeElement('Help', 'request-help'), makeElement('Main Menu', 'confirm-quit')];
   const listen = group => (type, callback) => {
     if (!handlers[group].has(type)) handlers[group].set(type, []);
@@ -44,7 +57,7 @@ function harness() {
     document: { addEventListener: listen('document'), querySelectorAll(selector) {
       if (selector === '#main-menu .menu-item') return menu;
       if (selector === '#pause-menu .menu-item') return pause;
-      if (selector === '.focused') return [...menu, ...pause];
+      if (selector === '.focused') return [...menu, ...pause].filter(el => el.classList.contains('focused'));
       throw new Error('Unexpected selector: ' + selector);
     } },
     NarbeScanManager: { getSettings: () => ({ autoScan: true, scanInterval: 1000 }), getScanInterval: () => 1000 },
@@ -62,7 +75,8 @@ function harness() {
     for (const callback of handlers[group].get(type) || []) callback(e);
   };
   return {
-    state: sandbox.appState, input: sandbox.inputState, spoken, navigation,
+    state: sandbox.appState, input: sandbox.inputState, spoken, navigation, scrolls,
+    focused: () => sandbox.document.querySelectorAll('.focused').map(el => el.dataset.action),
     key: (type, code, repeat = false) => dispatch('window', type, { code, repeat }),
     cancel: (code, reason = 'anti-rapid-press') => dispatch('document', 'narbe-input-cancelled', { detail: { code, reason } }),
     run: code => vm.runInContext(code, context),
@@ -80,6 +94,24 @@ function harness() {
     }
   };
 }
+
+test('Dice keeps the single scanned menu button in view and clears it on the blank step', () => {
+  const h = harness();
+  h.run('refreshScanFocus(false)');
+  assert.deepEqual(h.focused(), []);
+  assert.deepEqual(h.scrolls, []);
+  for (const action of ['toggle-mode', 'play']) {
+    h.key('keydown', 'Space'); h.key('keyup', 'Space');
+    assert.deepEqual(h.focused(), [action]);
+  }
+  h.state.scanIndex = -1;
+  h.run('refreshScanFocus(false)');
+  assert.deepEqual(h.focused(), []);
+  assert.deepEqual(h.scrolls, [
+    { action: 'toggle-mode', block: 'nearest' },
+    { action: 'play', block: 'nearest' }
+  ]);
+});
 
 test('Dice Enter is inert without a selection and activates Help only on release', () => {
   const h = harness();
