@@ -1239,7 +1239,21 @@ if(pauseBtn && !pauseBtn.getAttribute('onclick')) {
 }
 
 // --- Input Manager & State Machine ---
+// Results stay inside the existing scanner, with the next game and Exit
+// immediately available. A native alert would require a separate keyboard.
+function finishDiceGame(message) {
+    setAppState('MENU');
+    const result = document.createElement('p');
+    result.id = 'dice-result';
+    result.style.cssText = 'font:bold clamp(18px,2.4vw,32px) system-ui;text-align:center;margin:.2em;color:inherit';
+    result.textContent = message;
+    document.getElementById('main-menu').prepend(result);
+    const ticket = speak(message);
+    window.NarbeChoiceScanAdapter?.holdForSpeech?.(ticket, message);
+}
+
 function setAppState(newState) {
+    document.getElementById('dice-result')?.remove();
     // Store previous state before changing (for resume logic)
     appState.previousState = appState.state;
     appState.state = newState;
@@ -1278,7 +1292,7 @@ function setAppState(newState) {
 
         document.getElementById('menu-layer').classList.remove('hidden');
         document.getElementById('main-menu').classList.remove('hidden');
-        speak("Benny's Dice. Use space to scan, enter to select.");
+        speak("Benny's Dice. " + window.NarbeSwitchInput.menuHint());
     } else if (newState === 'SETUP') {
         document.getElementById('menu-layer').classList.remove('hidden');
         document.getElementById('setup-panel').classList.remove('hidden');
@@ -1421,7 +1435,7 @@ function handleMenuAction(action) {
     }
     if (action === 'toggle-autoscan') {
         if (window.NarbeScanManager) {
-            window.NarbeScanManager.toggleAutoScan();
+            if (window.NarbeScanManager.toggleAutoScan({refresh:updateSettingsDisplay})) return;
             updateSettingsDisplay();
             const autoScan = window.NarbeScanManager.getSettings().autoScan;
             speak(autoScan ? "Auto scan on" : "Auto scan off");
@@ -1815,7 +1829,27 @@ document.body.addEventListener('mousemove', (e) => {
  function sync(){if(syncing)return;syncing=true;try{const d=describe();adapter.setInputHeld(heldEnter||heldSpace&&!braking);adapter.sync(d);if(!d){status.hidden=true;appState.scanIndex=-1;rawFocus(false)}}finally{syncing=false}}
  adapter=NarbeChoiceScanAdapter.create({holdThreshold:inputState.config.longPress,stateHost:document.body,speak:rawSpeak,onHighlight(item,s){appState.scanIndex=item?.nativeIndex??-1;rawFocus(false);status.hidden=!(s.parked);if(s.index<0&&document.activeElement?.matches('button,.menu-item'))document.activeElement.blur()},onSelect(){rawActivate();sync()}});
  refreshScanFocus=()=>sync();moveScan=dir=>{sync();adapter.step(dir)};activateFocused=()=>{sync();adapter.select()};startAutoScan=stopAutoScan=function(){clearInterval(autoScanTimer);autoScanTimer=null;sync()};speak=function(text,interrupt=true){sync();return adapter.active?adapter.announce(text):rawSpeak(text,interrupt)};
- for(const name of ['setAppState','handleMenuAction','updateSettingsDisplay','updateSettingsUI','updateUI','renderYarkleDice','renderFahtzeeDice','showFahtzeeScorecard']){const native=eval(name);if(typeof native==='function'){const wrapped=function(...args){const r=native.apply(this,args);sync();return r};switch(name){case 'setAppState':setAppState=wrapped;window.setAppState=wrapped;break;case 'handleMenuAction':handleMenuAction=wrapped;break;case 'updateSettingsDisplay':updateSettingsDisplay=wrapped;break;case 'updateSettingsUI':updateSettingsUI=wrapped;break;case 'updateUI':updateUI=wrapped;break;case 'renderYarkleDice':renderYarkleDice=wrapped;break;case 'renderFahtzeeDice':renderFahtzeeDice=wrapped;break;case 'showFahtzeeScorecard':showFahtzeeScorecard=wrapped;break;case 'closeFahtzeeScorecard':closeFahtzeeScorecard=wrapped;break}}}
+ // Fixed references keep the scanner in sync without evaluating source strings.
+ const hooks = {setAppState, handleMenuAction, updateSettingsDisplay, updateSettingsUI,
+     updateUI, renderYarkleDice, renderFahtzeeDice, showFahtzeeScorecard};
+ for (const [name, native] of Object.entries(hooks)) {
+     if (typeof native !== 'function') continue;
+     const wrapped = function (...args) {
+         const result = native.apply(this, args);
+         sync();
+         return result;
+     };
+     switch (name) {
+         case 'setAppState': setAppState = window.setAppState = wrapped; break;
+         case 'handleMenuAction': handleMenuAction = wrapped; break;
+         case 'updateSettingsDisplay': updateSettingsDisplay = wrapped; break;
+         case 'updateSettingsUI': updateSettingsUI = wrapped; break;
+         case 'updateUI': updateUI = wrapped; break;
+         case 'renderYarkleDice': renderYarkleDice = wrapped; break;
+         case 'renderFahtzeeDice': renderFahtzeeDice = wrapped; break;
+         case 'showFahtzeeScorecard': showFahtzeeScorecard = wrapped; break;
+     }
+ }
  window.classicChoiceDown=e=>{if(!['Space','Enter','NumpadEnter'].includes(e.code))return false;if(e.repeat)return true;sync();if(e.code==='Space'){heldSpace=true;braking=!!adapter.brakePress();if(braking){e.preventDefault();adapter.setInputHeld(heldEnter);return true}}else heldEnter=true;adapter.setInputHeld(heldEnter||heldSpace);return false};
  window.classicChoiceUp=e=>{if(!['Space','Enter','NumpadEnter'].includes(e.code))return false;if(e.code==='Space'){heldSpace=false;if(braking||cancelSpace){if(braking)adapter.brakeRelease();braking=cancelSpace=false;inputState.spacePressed=false;clearTimeout(inputState.spaceHoldTimeout);clearInterval(inputState.backwardsScanInterval);inputState.spaceHoldTimeout=inputState.backwardsScanInterval=null;adapter.setInputHeld(heldEnter);return true}}else heldEnter=false;adapter.setInputHeld(heldEnter||heldSpace);return false};
  function cancel(){heldSpace=heldEnter=braking=cancelSpace=false;inputState.spacePressed=inputState.enterPressed=inputState.spaceLongTriggered=false;clearTimeout(inputState.spaceHoldTimeout);clearInterval(inputState.backwardsScanInterval);inputState.spaceHoldTimeout=inputState.backwardsScanInterval=null;adapter.cancelInput()}
@@ -1965,7 +1999,7 @@ function runInitiativeRoll(callback) {
     }, 4000);
     } catch (err) {
         console.error('[INITIATIVE] Critical Error:', err);
-        alert("Initiative Error: " + err.message);
+        speak('The starting roll could not finish. Player one starts.');
         appState.initiativePhase = false;
         callback(0);
     }
@@ -2922,12 +2956,11 @@ function fahtzeeRoll() {
 
                 if (busted) {
                     SoundFX.play('lose');
-                    speak('Busted! No improvement.');
+                    speak('Busted! No improvement. Turn scores zero.');
 
                     document.getElementById('fahtzee-message').textContent = 'BUSTED! Turn Score: 0';
                     duringPlay(() => {
                         // Force end turn with 0
-                        alert("BUSTED! You didn't improve your hand on the final roll. Turn scores 0.");
 
                         // Advance turn logic (Duplicated from selectFahtzeeCategory)
                         // In a cleaner refactor, advanceTurn would be a separate function.
@@ -3281,8 +3314,7 @@ function selectFahtzeeCategory(key) {
 
                 const winMsg = `Winner: Player ${winners.join(' & ')} with ${maxScore} points!`;
                 duringPlay(() => {
-                    alert(winMsg);
-                    setAppState('MENU');
+                    finishDiceGame(winMsg);
                 }, 1000);
                 return;
             }
@@ -3314,8 +3346,7 @@ function selectFahtzeeCategory(key) {
             else msg = "It's a tie!";
 
             duringPlay(() => {
-                alert(`GAME OVER! ${msg} Final: You: ${fahtzeeState.totalScore} vs CPU: ${fahtzeeState.aiScore}`);
-                setAppState('MENU');
+                finishDiceGame(`Game over! ${msg} You scored ${fahtzeeState.totalScore}. CPU scored ${fahtzeeState.aiScore}.`);
             }, 1000);
             return;
         }
